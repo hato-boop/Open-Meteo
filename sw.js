@@ -1,11 +1,13 @@
-const CACHE_NAME = 'es-tx8e-navi-v2';
+const CACHE_NAME = 'es-tx8e-navi-v3';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './manifest.json',
-  './icon.svg',
+  './apple-touch-icon.png',
+  './icon-192.png',
+  './icon-512.png',
   './assets/washer.jpg'
 ];
 
