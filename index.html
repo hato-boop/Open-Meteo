@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="ES-TX8Eナビ">
   <meta name="theme-color" content="#0B84D8">
+  <meta name="color-scheme" content="light dark">
   <title>ES-TX8E 洗濯ナビ（天気連動PWA）</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
@@ -90,12 +91,12 @@
           </div>
           <div class="hourly-scroll" id="hourlyScroll"></div>
           <div class="credit-line">
-            天気データ出典: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo.com</a> (CC BY 4.0)
+            天気データ出典: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo.com</a> <span style="white-space:nowrap;">(CC BY 4.0)</span>
           </div>
         </div>
 
         <div class="card washer-hero">
-          <img class="washer-thumb" src="./assets/washer.jpg" alt="SHARP ES-TX8E 縦型洗濯乾燥機のイラスト">
+          <img class="washer-thumb" src="./assets/washer.jpg" alt="SHARP ES-TX8E 縦型洗濯乾燥機のイラスト" data-fallback-img="1">
           <div class="washer-hero-copy">
             <h3>マイ洗濯機：ES-TX8E</h3>
             <p>穴なし槽の縦型洗濯乾燥機。上のフタ裏に「排気・吸気フィルター」と「柔軟剤・漂白剤投入口」があります。</p>
@@ -191,8 +192,9 @@
               </div>
             </div>
 
-            <div class="panel-scroll">
-              <div class="panel-controls">
+            <div class="panel-rows">
+              <div class="panel-row-label">左列ボタン（水量・予約・工程調整）</div>
+              <div class="panel-row-basic">
                 <button type="button" class="p-btn" data-pbtn="water">水量</button>
                 <button type="button" class="p-btn" data-pbtn="reserve">予約</button>
                 <button type="button" class="p-btn" data-pbtn="wash">洗い</button>
@@ -200,25 +202,29 @@
                 <button type="button" class="p-btn" data-pbtn="spin">脱水</button>
                 <button type="button" class="p-btn" data-pbtn="dry">乾かす<small>低温:3秒</small></button>
                 <button type="button" class="p-btn" data-pbtn="bath">ふろ水</button>
+              </div>
 
-                <div class="panel-dark-box">
-                  <button type="button" class="p-dark-btn" data-pbtn="course">コース</button>
-                  <div class="course-matrix">
-                    <div class="c-lamp" data-lamp="std">標準</div>
-                    <div class="c-lamp" data-lamp="ouchi">おうち流</div>
-                    <div class="c-lamp" data-lamp="10min">10分洗濯</div>
-                    <div class="c-lamp" data-lamp="pre">サッと予洗</div>
-                    <div class="c-lamp" data-lamp="blanket">毛布</div>
-                    <div class="c-lamp" data-lamp="eco">ECO</div>
-                  </div>
-                  <div class="mode-col">
-                    <div class="c-lamp" data-lamp="m-wash">洗濯</div>
-                    <div class="c-lamp" data-lamp="m-wd">洗〜乾</div>
-                    <div class="c-lamp" data-lamp="m-dry">乾燥</div>
-                  </div>
-                  <button type="button" class="p-dark-btn" data-pbtn="mode">洗・乾<br>切換</button>
+              <div class="panel-row-label">中央パネル（コース・洗乾切換）</div>
+              <div class="panel-dark-box">
+                <button type="button" class="p-dark-btn" data-pbtn="course">コース</button>
+                <div class="course-matrix">
+                  <div class="c-lamp" data-lamp="std">標準</div>
+                  <div class="c-lamp" data-lamp="ouchi">おうち流</div>
+                  <div class="c-lamp" data-lamp="10min">10分洗濯</div>
+                  <div class="c-lamp" data-lamp="pre">予洗い</div>
+                  <div class="c-lamp" data-lamp="blanket">毛布</div>
+                  <div class="c-lamp" data-lamp="eco">ECO</div>
                 </div>
+                <div class="mode-col">
+                  <div class="c-lamp" data-lamp="m-wash">洗濯</div>
+                  <div class="c-lamp" data-lamp="m-wd">洗〜乾</div>
+                  <div class="c-lamp" data-lamp="m-dry">乾燥</div>
+                </div>
+                <button type="button" class="p-dark-btn" data-pbtn="mode">洗・乾<br>切換</button>
+              </div>
 
+              <div class="panel-row-label">右列ボタン（ハンガー・洗い技・槽クリーン）</div>
+              <div class="panel-row-right">
                 <button type="button" class="p-btn" data-pbtn="hanger">ハンガー<small>乾燥/消臭</small></button>
                 <button type="button" class="p-btn" data-pbtn="tech">洗い技<small>コース</small></button>
                 <button type="button" class="p-btn" data-pbtn="clean">槽クリーン</button>
@@ -234,17 +240,17 @@
           <div class="card-header">
             <h3 class="card-title">🧴 洗剤・柔軟剤・漂白剤の投入口</h3>
           </div>
-          <img class="washer-banner" src="./assets/washer.jpg" alt="ES-TX8E 上部投入口とフィルターの配置イメージ">
+          <img class="washer-banner" src="./assets/washer.jpg" alt="ES-TX8E 上部投入口とフィルターの配置イメージ" data-fallback-img="1">
           <div class="dispenser-box">
             <div class="disp-slot front">
               <div style="font-size:20px;">💧</div>
               <strong>手前：柔軟剤</strong>
-              <span>普段の洗濯も予約時もここ</span>
+              <span>普段も予約時もここへ</span>
             </div>
             <div class="disp-slot back">
               <div style="font-size:20px;">✨</div>
               <strong>奥：漂白剤</strong>
-              <span>予約時はここに「洗剤」を投入</span>
+              <span>予約時は「洗剤」を投入</span>
             </div>
           </div>
           <p style="margin:10px 0 0; font-size:11.5px; color:var(--text-sub);">

@@ -283,12 +283,14 @@
         return '天気';
       };
 
-      const calcLaundryScore = (precip, humidity, wind) => {
+      const calcLaundryScore = (precip, humidity, wind, temp = 18, isDay = 1) => {
         let score = 95;
         score -= Math.min(70, precip * 0.9);
         if (humidity > 60) score -= (humidity - 60) * 0.7;
         if (wind >= 2 && wind <= 7) score += 5;
         if (wind > 10) score -= 10;
+        if (temp < 10) score -= Math.min(18, (10 - temp) * 1.8);
+        if (isDay === 0) score -= 16;
         return Math.max(5, Math.min(100, Math.round(score)));
       };
 
@@ -315,7 +317,7 @@
       const fetchWeather = async () => {
         const { lat, lon, name } = state.location;
         document.getElementById('currentLocName').textContent = name;
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m&wind_speed_unit=ms&timezone=Asia%2FTokyo&forecast_days=2`;
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m,is_day&wind_speed_unit=ms&timezone=Asia%2FTokyo&forecast_days=2`;
         try {
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -351,14 +353,17 @@
             hum: h.relative_humidity_2m[i],
             precip: h.precipitation_probability[i] ?? 0,
             code: h.weather_code[i] ?? 0,
-            wind: h.wind_speed_10m[i] ?? 0
+            wind: h.wind_speed_10m[i] ?? 0,
+            isDay: Array.isArray(h.is_day) ? (h.is_day[i] ?? 1) : 1
           });
         }
 
         const maxPrecip = Math.max(...next6.map(x => x.precip));
         const avgHum = Math.round(next6.reduce((s, x) => s + x.hum, 0) / next6.length);
+        const avgTemp = Math.round(next6.reduce((s, x) => s + (x.temp ?? 15), 0) / next6.length);
         const avgWind = (next6.reduce((s, x) => s + x.wind, 0) / next6.length).toFixed(1);
-        const score = calcLaundryScore(maxPrecip, avgHum, Number(avgWind));
+        const mostlyNight = next6.filter(x => x.isDay === 0).length >= 4;
+        const score = calcLaundryScore(maxPrecip, avgHum, Number(avgWind), avgTemp, mostlyNight ? 0 : 1);
 
         document.getElementById('statPrecip').textContent = `${maxPrecip}%`;
         document.getElementById('statHumidity').textContent = `${avgHum}%`;
@@ -378,6 +383,11 @@
           card.classList.add('mode-room');
           document.getElementById('judgeTitle').textContent = '部屋干し＋脱水長め推奨';
           document.getElementById('judgeDesc').textContent = '少し乾きにくい予報です。「おうち流」で脱水を6分に伸ばすか、仕上げにハンガー乾燥が快適です。';
+        } else if (mostlyNight || avgTemp < 10) {
+          recommendedSceneId = 'std';
+          card.classList.add('mode-room');
+          document.getElementById('judgeTitle').textContent = '朝干し・部屋干し向け';
+          document.getElementById('judgeDesc').textContent = `雨の心配は低めですが${mostlyNight ? '夜間' : '低気温'}（平均${avgTemp}°C）のため乾きにくいです。予約で朝完了か部屋干し併用が快適です。`;
         } else {
           recommendedSceneId = 'std';
           document.getElementById('judgeTitle').textContent = '外干しOK！「標準」コース';
@@ -397,7 +407,8 @@
           const wind = h.wind_speed_10m[i] ?? 0;
           const temp = Math.round(h.temperature_2m[i] ?? 0);
           const code = h.weather_code[i] ?? 0;
-          const hs = calcLaundryScore(precip, hum, wind);
+          const isDay = Array.isArray(h.is_day) ? (h.is_day[i] ?? 1) : 1;
+          const hs = calcLaundryScore(precip, hum, wind, temp, isDay);
           if (hs > bestScore) { bestScore = hs; bestIdx = i; }
           const cls = precip >= 50 ? 'rain' : (hs >= 72 ? 'good' : 'warn');
           html += `
@@ -424,10 +435,17 @@
 
       document.getElementById('refreshWeatherBtn').addEventListener('click', () => {
         showToast('天気を更新しています...');
-        fetchWeather();
+        
+      document.querySelectorAll('img[data-fallback-img]').forEach((img) => {
+        img.addEventListener('error', () => {
+          img.style.display = 'none';
+        });
+      });
+
+      fetchWeather();
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
+          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
         });
       }
 
@@ -484,7 +502,7 @@
         fetchWeather();
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
+          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
         });
       }
 
@@ -509,7 +527,7 @@
             fetchWeather();
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
+          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
         });
       }
 
@@ -655,7 +673,7 @@
               : hum >= 75
                 ? '湿度が高めのため、部屋干し＋脱水長めか乾燥併用が安心です。'
                 : '外干し日和の予報です。';
-            wNote.textContent = `${weatherEmoji(code)} ${weatherLabel(code)}・降水${precip}%・湿度${hum}%：${advice}`;
+            wNote.textContent = `${weatherEmoji(code)} ${weatherLabel(code)}・降水${precip}%・湿度${hum}%：${advice}（予約時は洗剤を奥の投入口へ）`;
             return;
           }
         }
@@ -670,31 +688,85 @@
         });
       });
 
-      // ---- Tab 3: Countdown Timer ----
+      // ---- Tab 3: Countdown Timer (sleep-safe via target timestamp) ----
       let timerTotalSec = 35 * 60;
       let timerLeftSec = 35 * 60;
+      let timerEndMs = null;
       let timerHandle = null;
 
       const formatSec = (s) => {
-        const hrs = Math.floor(s / 3600);
-        const mins = Math.floor((s % 3600) / 60);
-        const secs = s % 60;
+        const safe = Math.max(0, Math.floor(s));
+        const hrs = Math.floor(safe / 3600);
+        const mins = Math.floor((safe % 3600) / 60);
+        const secs = safe % 60;
         if (hrs > 0) return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
         return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
       };
 
+      const persistTimer = () => {
+        state.activeTimer = { totalSec: timerTotalSec, leftSec: timerLeftSec, endMs: timerEndMs };
+        saveState();
+      };
+
       const renderTimer = () => {
         document.getElementById('countdownClock').textContent = formatSec(timerLeftSec);
-        document.getElementById('timerToggleBtn').textContent = timerHandle ? '⏸ 一時停止' : '▶ スタート';
+        document.getElementById('timerToggleBtn').textContent = timerEndMs ? '⏸ 一時停止' : '▶ スタート';
+      };
+
+      const tickTimer = () => {
+        if (!timerEndMs) return;
+        const remain = Math.ceil((timerEndMs - Date.now()) / 1000);
+        if (remain <= 0) {
+          timerLeftSec = 0;
+          timerEndMs = null;
+          clearInterval(timerHandle);
+          timerHandle = null;
+          document.getElementById('countdownEndText').textContent = 'おつかれさまです！運転完了目安です';
+          showToast('洗濯完了の目安時間です！');
+          persistTimer();
+        } else {
+          timerLeftSec = remain;
+        }
+        renderTimer();
+      };
+
+      const startTimerLoop = () => {
+        if (timerHandle) clearInterval(timerHandle);
+        timerHandle = setInterval(tickTimer, 500);
       };
 
       const setTimerPreset = (mins) => {
         if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
+        timerEndMs = null;
         timerTotalSec = mins * 60;
         timerLeftSec = timerTotalSec;
         document.getElementById('countdownEndText').textContent = '開始すると終了予定時刻を表示します';
+        persistTimer();
         renderTimer();
       };
+
+      // Restore timer if user reloaded or returned from sleep
+      if (state.activeTimer) {
+        timerTotalSec = state.activeTimer.totalSec || 35 * 60;
+        if (state.activeTimer.endMs && state.activeTimer.endMs > Date.now()) {
+          timerEndMs = state.activeTimer.endMs;
+          const endAt = new Date(timerEndMs);
+          document.getElementById('countdownEndText').textContent =
+            `終了予定: ${String(endAt.getHours()).padStart(2, '0')}:${String(endAt.getMinutes()).padStart(2, '0')}`;
+          tickTimer();
+          startTimerLoop();
+        } else if (state.activeTimer.endMs) {
+          timerLeftSec = 0;
+          timerEndMs = null;
+          document.getElementById('countdownEndText').textContent = 'おつかれさまです！運転完了目安です';
+        } else {
+          timerLeftSec = state.activeTimer.leftSec || timerTotalSec;
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && timerEndMs) tickTimer();
+      });
 
       document.querySelectorAll('[data-tpreset]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -705,35 +777,32 @@
       });
 
       document.getElementById('timerToggleBtn').addEventListener('click', () => {
-        if (timerHandle) {
+        if (timerEndMs) {
+          tickTimer();
           clearInterval(timerHandle);
           timerHandle = null;
+          timerEndMs = null;
           document.getElementById('countdownEndText').textContent = '一時停止中';
+          persistTimer();
           renderTimer();
           return;
         }
         if (timerLeftSec <= 0) timerLeftSec = timerTotalSec;
-        const endAt = new Date(Date.now() + timerLeftSec * 1000);
+        timerEndMs = Date.now() + timerLeftSec * 1000;
+        const endAt = new Date(timerEndMs);
         document.getElementById('countdownEndText').textContent =
           `終了予定: ${String(endAt.getHours()).padStart(2, '0')}:${String(endAt.getMinutes()).padStart(2, '0')}`;
-        timerHandle = setInterval(() => {
-          timerLeftSec -= 1;
-          if (timerLeftSec <= 0) {
-            timerLeftSec = 0;
-            clearInterval(timerHandle);
-            timerHandle = null;
-            document.getElementById('countdownEndText').textContent = 'おつかれさまです！運転完了目安です';
-            showToast('洗濯完了の目安時間です！');
-          }
-          renderTimer();
-        }, 1000);
+        persistTimer();
+        startTimerLoop();
         renderTimer();
       });
 
       document.getElementById('timerResetBtn').addEventListener('click', () => {
         if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
+        timerEndMs = null;
         timerLeftSec = timerTotalSec;
         document.getElementById('countdownEndText').textContent = '開始すると終了予定時刻を表示します';
+        persistTimer();
         renderTimer();
       });
 
@@ -883,7 +952,7 @@
       fetchWeather();
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
+          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
         });
       }
 
