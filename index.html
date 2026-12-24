@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="ES-TX8Eナビ">
+  <meta name="theme-color" content="#0B84D8">
+  <title>ES-TX8E 洗濯ナビ（天気連動PWA）</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="2" width="16" height="20" rx="3"></rect>
+            <circle cx="12" cy="13" r="5"></circle>
+            <path d="M8 6h.01M11 6h.01M14 6h2"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>ES-TX8E 洗濯ナビ</h1>
+          <p>洗濯8.0kg / 乾燥4.5kg</p>
+        </div>
+      </div>
+      <button type="button" class="loc-chip" id="openLocModalBtn">
+        <span>📍</span>
+        <span id="currentLocName">東京</span>
+      </button>
+    </header>
+
+    <main class="main-content">
+      <!-- ==================== TAB 1: HOME ==================== -->
+      <section id="tab-home" class="tab-view active">
+        <div id="homeMaintAlert" class="alert-strip hidden" role="button" tabindex="0">
+          <span id="homeMaintAlertText">お手入れ時期の項目があります</span>
+          <span>確認 →</span>
+        </div>
+
+        <div class="card judge-card" id="judgeCard">
+          <div class="judge-top">
+            <div>
+              <span class="judge-label" id="judgeLabel">今後6時間の洗濯判定</span>
+              <h2 class="judge-title" id="judgeTitle">天気を取得中...</h2>
+              <p class="judge-desc" id="judgeDesc">Open-Meteoの1時間予報から外干し・部屋干し・洗〜乾を判定します。</p>
+            </div>
+            <div class="judge-score-box">
+              <div class="judge-score-val" id="judgeScore">--</div>
+              <div class="judge-score-lbl">洗濯指数</div>
+            </div>
+          </div>
+
+          <div class="judge-stats">
+            <div class="judge-stat">
+              <span>降水確率(最大)</span>
+              <strong id="statPrecip">--%</strong>
+            </div>
+            <div class="judge-stat">
+              <span>湿度(平均)</span>
+              <strong id="statHumidity">--%</strong>
+            </div>
+            <div class="judge-stat">
+              <span>風速(平均)</span>
+              <strong id="statWind">-- m/s</strong>
+            </div>
+          </div>
+
+          <button type="button" class="judge-cta" id="judgeCtaBtn">
+            <span>このおすすめコースの操作手順を見る</span>
+            <span>→</span>
+          </button>
+        </div>
+
+        <div class="weather-status-note">
+          <span id="weatherUpdatedText">読み込み中...</span>
+          <button type="button" id="refreshWeatherBtn">↻ 更新</button>
+        </div>
+
+        <div class="card" style="margin-top: 10px;">
+          <div class="card-header">
+            <h3 class="card-title">🕒 時間別予報（今後24時間）</h3>
+            <span class="badge badge-blue" id="bestWindowBadge">ベスト時間帯を解析中</span>
+          </div>
+          <div class="hourly-scroll" id="hourlyScroll"></div>
+          <div class="credit-line">
+            天気データ出典: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo.com</a> (CC BY 4.0)
+          </div>
+        </div>
+
+        <div class="card washer-hero">
+          <img class="washer-thumb" src="./assets/washer.jpg" alt="SHARP ES-TX8E 縦型洗濯乾燥機のイラスト">
+          <div class="washer-hero-copy">
+            <h3>マイ洗濯機：ES-TX8E</h3>
+            <p>穴なし槽の縦型洗濯乾燥機。上のフタ裏に「排気・吸気フィルター」と「柔軟剤・漂白剤投入口」があります。</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">📝 クイック運転ログ</h3>
+            <span class="badge badge-amber" id="dryCountBadge">乾燥カウント: 0回</span>
+          </div>
+          <p style="margin: 0 0 10px; font-size: 12px; color: var(--text-sub);">
+            「洗〜乾」を記録すると、排気・吸気フィルターの掃除タイミングを自動でリマインドします。
+          </p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary" id="logWashBtn">🫧 洗濯を回した</button>
+            <button type="button" class="btn btn-amber" id="logDryBtn">🔥 洗〜乾を回した</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">📋 ES-TX8E 基本スペック目安</h3>
+          </div>
+          <div class="spec-grid">
+            <div class="spec-item">
+              <div class="lbl">洗濯（標準）</div>
+              <div class="val">約35分 / 8.0kg</div>
+              <div class="sub">83L (ふろ水49L)・約23.9円</div>
+            </div>
+            <div class="spec-item">
+              <div class="lbl">洗濯〜乾燥</div>
+              <div class="val">約170分 / 4.5kg</div>
+              <div class="sub">75L・1800Wh・約68.6円</div>
+            </div>
+            <div class="spec-item">
+              <div class="lbl">運転音</div>
+              <div class="val">35 / 38 / 46 dB</div>
+              <div class="sub">洗濯 / 脱水 / 乾燥</div>
+            </div>
+            <div class="spec-item">
+              <div class="lbl">タイマー予約</div>
+              <div class="val">1〜24時間後</div>
+              <div class="sub">手動水量 12〜44L</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: PANEL NAV ==================== -->
+      <section id="tab-guide" class="tab-view">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🎯 洗いたいもの・目的を選ぶ</h3>
+          </div>
+          <div class="scene-grid" id="sceneGrid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title" id="selectedSceneTitle">実物パネル操作ナビ</h3>
+            <span class="badge badge-blue" id="selectedSceneCap">最大 8.0kg</span>
+          </div>
+
+          <div class="panel-wrap">
+            <div class="panel-brand-row">
+              <span>SHARP ES-TX8E</span>
+              <span>INVERTER 8.0kg</span>
+            </div>
+
+            <div class="panel-upper">
+              <div class="det-bars" aria-label="洗剤量目安">
+                <span class="lbl">洗剤量</span>
+                <div class="det-bar on"></div>
+                <div class="det-bar on"></div>
+                <div class="det-bar on"></div>
+                <div class="det-bar"></div>
+              </div>
+
+              <div class="led-display">
+                <div>
+                  <div style="font-size:8px;color:#94a3b8;font-family:sans-serif;">予約 / 水量 / 残り</div>
+                  <div class="led-num" id="panelLedTime">0:35</div>
+                </div>
+                <div class="led-meta" id="panelLedMode">
+                  洗濯<br>標準
+                </div>
+              </div>
+
+              <div class="pwr-group">
+                <button type="button" class="p-round p-pwr" data-pbtn="power" title="電源 入">入</button>
+                <button type="button" class="p-round p-start" data-pbtn="start">スタート<br>一時停止</button>
+              </div>
+            </div>
+
+            <div class="panel-scroll">
+              <div class="panel-controls">
+                <button type="button" class="p-btn" data-pbtn="water">水量</button>
+                <button type="button" class="p-btn" data-pbtn="reserve">予約</button>
+                <button type="button" class="p-btn" data-pbtn="wash">洗い</button>
+                <button type="button" class="p-btn" data-pbtn="rinse">すすぎ</button>
+                <button type="button" class="p-btn" data-pbtn="spin">脱水</button>
+                <button type="button" class="p-btn" data-pbtn="dry">乾かす<small>低温:3秒</small></button>
+                <button type="button" class="p-btn" data-pbtn="bath">ふろ水</button>
+
+                <div class="panel-dark-box">
+                  <button type="button" class="p-dark-btn" data-pbtn="course">コース</button>
+                  <div class="course-matrix">
+                    <div class="c-lamp" data-lamp="std">標準</div>
+                    <div class="c-lamp" data-lamp="ouchi">おうち流</div>
+                    <div class="c-lamp" data-lamp="10min">10分洗濯</div>
+                    <div class="c-lamp" data-lamp="pre">サッと予洗</div>
+                    <div class="c-lamp" data-lamp="blanket">毛布</div>
+                    <div class="c-lamp" data-lamp="eco">ECO</div>
+                  </div>
+                  <div class="mode-col">
+                    <div class="c-lamp" data-lamp="m-wash">洗濯</div>
+                    <div class="c-lamp" data-lamp="m-wd">洗〜乾</div>
+                    <div class="c-lamp" data-lamp="m-dry">乾燥</div>
+                  </div>
+                  <button type="button" class="p-dark-btn" data-pbtn="mode">洗・乾<br>切換</button>
+                </div>
+
+                <button type="button" class="p-btn" data-pbtn="hanger">ハンガー<small>乾燥/消臭</small></button>
+                <button type="button" class="p-btn" data-pbtn="tech">洗い技<small>コース</small></button>
+                <button type="button" class="p-btn" data-pbtn="clean">槽クリーン</button>
+              </div>
+            </div>
+          </div>
+
+          <ol class="step-list" id="sceneStepsList"></ol>
+          <div class="step-note hidden" id="sceneNoteBox"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🧴 洗剤・柔軟剤・漂白剤の投入口</h3>
+          </div>
+          <img class="washer-banner" src="./assets/washer.jpg" alt="ES-TX8E 上部投入口とフィルターの配置イメージ">
+          <div class="dispenser-box">
+            <div class="disp-slot front">
+              <div style="font-size:20px;">💧</div>
+              <strong>手前：柔軟剤</strong>
+              <span>普段の洗濯も予約時もここ</span>
+            </div>
+            <div class="disp-slot back">
+              <div style="font-size:20px;">✨</div>
+              <strong>奥：漂白剤</strong>
+              <span>予約時はここに「洗剤」を投入</span>
+            </div>
+          </div>
+          <p style="margin:10px 0 0; font-size:11.5px; color:var(--text-sub);">
+            ※ ES-TX8Eは洗剤自動投入非搭載です。通常の洗濯で液体洗剤を使う場合は、水量表示に合わせて洗濯槽の衣類や水に入れます。
+          </p>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: TIMER & DETERGENT ==================== -->
+      <section id="tab-timer" class="tab-view">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">⏰ 予約タイマー逆算（天気連動）</h3>
+            <span class="badge badge-blue">1〜24時間後</span>
+          </div>
+          <p style="margin:0 0 10px; font-size:12px; color:var(--text-sub);">
+            仕上げたい時刻を選ぶと、ES-TX8Eの「予約」ボタンで設定する時間を逆算します。
+          </p>
+          <div class="preset-chips">
+            <button type="button" class="chip" data-rpreset="07:00">明朝 7:00</button>
+            <button type="button" class="chip" data-rpreset="08:30">朝 8:30</button>
+            <button type="button" class="chip" data-rpreset="12:00">昼 12:00</button>
+            <button type="button" class="chip" data-rpreset="18:00">夕方 18:00</button>
+            <button type="button" class="chip" data-rpreset="21:00">夜 21:00</button>
+          </div>
+          <div class="input-row">
+            <label for="targetTimeInput" style="font-size:12px;font-weight:700;white-space:nowrap;">終了希望:</label>
+            <input type="time" id="targetTimeInput" value="07:30">
+          </div>
+          <div class="result-box" id="reserveResultBox">
+            <div style="font-size:12px;font-weight:700;">「予約」ボタンをこの数字に合わせてください</div>
+            <div class="big" id="reserveHoursText">-- 時間後</div>
+            <div style="font-size:12px;margin-top:6px;" id="reserveWeatherNote">天気予報と照合中...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">⏱ 運転終了カウントダウン</h3>
+          </div>
+          <div class="timer-display">
+            <div class="t-clock" id="countdownClock">35:00</div>
+            <div class="t-end" id="countdownEndText">開始すると終了予定時刻を表示します</div>
+          </div>
+          <div class="preset-chips">
+            <button type="button" class="chip active" data-tpreset="35">標準洗濯 (35分)</button>
+            <button type="button" class="chip" data-tpreset="170">洗〜乾 (170分)</button>
+            <button type="button" class="chip" data-tpreset="10">10分洗濯</button>
+            <button type="button" class="chip" data-tpreset="60">乾燥60分</button>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary" id="timerToggleBtn">▶ スタート</button>
+            <button type="button" class="btn btn-soft" id="timerResetBtn">↺ リセット</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🧴 マイ洗剤・柔軟剤 換算表</h3>
+            <button type="button" class="btn btn-soft" id="saveDetBtn" style="padding:5px 10px;font-size:11px;">保存</button>
+          </div>
+          <p style="margin:0 0 8px; font-size:11.5px; color:var(--text-sub);">
+            パネル左端の「洗剤量目安（4段階バー）」に合わせた普段の量をメモできます。
+          </p>
+          <table class="det-table">
+            <thead>
+              <tr>
+                <th style="width:46px;">目安</th>
+                <th>洗剤（例: プッシュ/杯）</th>
+                <th>柔軟剤</th>
+              </tr>
+            </thead>
+            <tbody id="detTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: MAINTENANCE & ERRORS ==================== -->
+      <section id="tab-maint" class="tab-view">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🧹 お手入れログ</h3>
+            <span class="badge badge-blue" id="maintSummaryBadge">記録OK</span>
+          </div>
+          <div id="maintList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🚨 エラーコード早見辞典</h3>
+          </div>
+          <input type="text" id="errorSearchInput" placeholder="コードや症状で検索（例: UF, E03, 排水）" style="width:100%;margin-bottom:10px;">
+          <div id="errorList"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="メインナビゲーション">
+      <button type="button" class="nav-btn active" data-tab="home">
+        <span class="n-ico">☀️</span>
+        <span>ホーム</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="guide">
+        <span class="n-ico">🎛</span>
+        <span>操作ナビ</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="timer">
+        <span class="n-ico">⏱</span>
+        <span>タイマー</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="maint">
+        <span class="n-ico">🧹</span>
+        <span>お手入れ</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Location Modal -->
+  <div class="modal-backdrop" id="locModal" role="dialog" aria-modal="true" aria-labelledby="locModalTitle">
+    <div class="modal-sheet">
+      <h3 id="locModalTitle">📍 天気予報の地域を設定</h3>
+      <button type="button" class="btn btn-primary" id="useGpsBtn" style="width:100%;margin-bottom:12px;">
+        現在地（GPS）を自動取得
+      </button>
+      <label for="cityPresetSelect" style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">都市から選ぶ</label>
+      <select id="cityPresetSelect" style="width:100%;margin-bottom:12px;">
+        <option value="東京|35.6762|139.6503">東京</option>
+        <option value="横浜|35.4437|139.6380">横浜</option>
+        <option value="大阪|34.6937|135.5023">大阪</option>
+        <option value="名古屋|35.1815|136.9066">名古屋</option>
+        <option value="札幌|43.0618|141.3545">札幌</option>
+        <option value="福岡|33.5902|130.4017">福岡</option>
+      </select>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+        <div>
+          <label for="customLatInput" style="font-size:11px;font-weight:700;">緯度</label>
+          <input type="number" step="0.0001" id="customLatInput" style="width:100%;">
+        </div>
+        <div>
+          <label for="customLonInput" style="font-size:11px;font-weight:700;">経度</label>
+          <input type="number" step="0.0001" id="customLonInput" style="width:100%;">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-soft" id="closeLocModalBtn">閉じる</button>
+        <button type="button" class="btn btn-green" id="applyLocBtn">この地域で保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

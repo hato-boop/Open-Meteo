@@ -1,0 +1,17 @@
+{
+  "name": "ES-TX8E 洗濯ナビ（天気連動）",
+  "short_name": "ES-TX8Eナビ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef3f8",
+  "theme_color": "#0b84d8",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
