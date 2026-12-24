@@ -1,4 +1,4 @@
-const CACHE_NAME = 'es-tx8e-navi-v5';
+const CACHE_NAME = 'es-tx8e-navi-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -7,8 +7,7 @@ const ASSETS = [
   './manifest.json',
   './apple-touch-icon.png',
   './icon-192.png',
-  './icon-512.png',
-  './assets/washer.jpg'
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -32,8 +31,6 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-
-  // Network-first so GitHub Pages updates appear immediately
   event.respondWith(
     fetch(req)
       .then((res) => {
