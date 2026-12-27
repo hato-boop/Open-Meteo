@@ -1,4 +1,4 @@
-const CACHE_NAME = 'es-tx8e-navi-v6';
+const CACHE_NAME = 'es-tx8e-navi-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -40,6 +40,11 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(async () => {
+        const cached = await caches.match(req, { ignoreSearch: true });
+        if (cached) return cached;
+        if (req.mode === 'navigate') return caches.match('./index.html');
+        return Response.error();
+      })
   );
 });

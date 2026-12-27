@@ -19,28 +19,62 @@
         ]
       };
 
+      const WEATHER_CACHE_KEY = 'es_tx8e_weather_cache_v1';
+      const cloneDefault = () => JSON.parse(JSON.stringify(defaultState));
+      const numOr = (v, dflt) => (typeof v === 'number' && Number.isFinite(v)) ? v : dflt;
+
       const loadState = () => {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return structuredClone ? structuredClone(defaultState) : JSON.parse(JSON.stringify(defaultState));
+          if (!raw) return cloneDefault();
           const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return cloneDefault();
+          const loc = (parsed.location && typeof parsed.location === 'object') ? parsed.location : {};
+          const lat = numOr(loc.lat, defaultState.location.lat);
+          const lon = numOr(loc.lon, defaultState.location.lon);
+          const maint = {};
+          for (const key of Object.keys(defaultState.maint)) {
+            const rec = (parsed.maint && typeof parsed.maint === 'object' && parsed.maint[key] && typeof parsed.maint[key] === 'object')
+              ? parsed.maint[key] : {};
+            maint[key] = {
+              lastAt: (typeof rec.lastAt === 'string' && !Number.isNaN(Date.parse(rec.lastAt))) ? rec.lastAt : null,
+              dryBase: Math.max(0, Math.floor(numOr(rec.dryBase, 0)))
+            };
+          }
+          const detergent = (Array.isArray(parsed.detergent) && parsed.detergent.length === 4)
+            ? parsed.detergent.map((row, i) => ({
+                level: i + 1,
+                wash: (row && typeof row.wash === 'string') ? row.wash : defaultState.detergent[i].wash,
+                soft: (row && typeof row.soft === 'string') ? row.soft : defaultState.detergent[i].soft
+              }))
+            : cloneDefault().detergent;
           return {
             ...defaultState,
             ...parsed,
-            location: { ...defaultState.location, ...(parsed.location || {}) },
-            maint: { ...defaultState.maint, ...(parsed.maint || {}) },
-            detergent: Array.isArray(parsed.detergent) && parsed.detergent.length === 4 ? parsed.detergent : defaultState.detergent
+            location: {
+              name: (typeof loc.name === 'string' && loc.name) ? loc.name : defaultState.location.name,
+              lat: (lat >= -90 && lat <= 90) ? lat : defaultState.location.lat,
+              lon: (lon >= -180 && lon <= 180) ? lon : defaultState.location.lon
+            },
+            dryCountSinceClean: Math.max(0, Math.floor(numOr(parsed.dryCountSinceClean, 0))),
+            lastWashAt: (typeof parsed.lastWashAt === 'string') ? parsed.lastWashAt : null,
+            maint,
+            detergent
           };
         } catch (e) {
-          return JSON.parse(JSON.stringify(defaultState));
+          return cloneDefault();
         }
       };
 
+      let saveWarned = false;
       const saveState = () => {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         } catch (e) {
-          // ignore storage errors in restricted environments
+          if (!saveWarned) {
+            saveWarned = true;
+            if (typeof showToast === 'function') showToast('保存できませんでした（端末の空き容量を確認してください）');
+          }
         }
       };
 
@@ -305,8 +339,12 @@
       // ---- Navigation ----
       const switchTab = (tabId) => {
         document.querySelectorAll('.tab-view').forEach(v => v.classList.toggle('active', v.id === `tab-${tabId}`));
-        document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        document.querySelectorAll('.nav-btn').forEach(b => {
+          const on = b.dataset.tab === tabId;
+          b.classList.toggle('active', on);
+          if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+        });
+        window.scrollTo(0, 0);
       };
 
       document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -314,28 +352,65 @@
       });
 
       // ---- Tab 1: Weather Fetch & Render ----
+      const fmtClock = (date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+
+      const loadWeatherCache = () => {
+        try {
+          const c = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || 'null');
+          if (!c || !c.data || !c.data.hourly || !Array.isArray(c.data.hourly.time)) return null;
+          if (Math.abs((c.lat ?? 999) - state.location.lat) > 0.01 || Math.abs((c.lon ?? 999) - state.location.lon) > 0.01) return null;
+          // 予報が現在時刻をカバーしていない古いキャッシュは使わない
+          if (!c.data.hourly.time.some(t => t >= parseLocalHourKey(new Date()))) return null;
+          return c;
+        } catch (e) { return null; }
+      };
+
       const fetchWeather = async () => {
         const { lat, lon, name } = state.location;
         document.getElementById('currentLocName').textContent = name;
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m,is_day&wind_speed_unit=ms&timezone=Asia%2FTokyo&forecast_days=2`;
+        const ctrl = ('AbortController' in window) ? new AbortController() : null;
+        const timeoutId = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
         try {
-          const res = await fetch(url);
+          const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          weatherData = await res.json();
+          const data = await res.json();
+          if (!data || !data.hourly || !Array.isArray(data.hourly.time) || !data.hourly.time.length) {
+            throw new Error('unexpected response');
+          }
+          weatherData = data;
           const now = new Date();
+          try {
+            localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ fetchedAt: now.toISOString(), lat, lon, name, data }));
+          } catch (e) { /* cache is best-effort */ }
           document.getElementById('weatherUpdatedText').textContent =
-            `${name}の予報を更新（${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}）`;
+            `${name}の予報を更新（${fmtClock(now)}）`;
           renderWeather();
           updateReserveCalc();
         } catch (err) {
-          document.getElementById('judgeTitle').textContent = 'オフライン表示（天気未取得）';
-          document.getElementById('judgeDesc').textContent = '通信できないため自動判定できません。操作ナビ・タイマー・お手入れ機能はそのまま使えます。';
-          document.getElementById('judgeScore').textContent = '--';
-          document.getElementById('weatherUpdatedText').textContent = '天気取得失敗（ネットワークを確認）';
-          document.getElementById('hourlyScroll').innerHTML =
-            '<div style="font-size:12px;color:var(--text-sub);padding:8px;">Open-Meteoへ接続できませんでした。「↻ 更新」を押して再試行できます。</div>';
-          document.getElementById('bestWindowBadge').textContent = '取得待機中';
+          const cache = loadWeatherCache();
+          if (cache) {
+            weatherData = cache.data;
+            const fetched = new Date(cache.fetchedAt);
+            document.getElementById('weatherUpdatedText').textContent =
+              `通信できないため前回の予報を表示中（${name}・${fmtClock(fetched)}取得）`;
+            renderWeather();
+          } else {
+            weatherData = null;
+            document.getElementById('judgeTitle').textContent = 'オフライン表示（天気未取得）';
+            document.getElementById('judgeDesc').textContent = '通信できないため自動判定できません。操作ナビ・タイマー・お手入れ機能はそのまま使えます。';
+            document.getElementById('judgeScore').textContent = '--';
+            document.getElementById('statPrecip').textContent = '--%';
+            document.getElementById('statHumidity').textContent = '--%';
+            document.getElementById('statWind').textContent = '-- m/s';
+            document.getElementById('weatherUpdatedText').textContent = '天気取得失敗（ネットワークを確認）';
+            document.getElementById('hourlyScroll').innerHTML =
+              '<div style="font-size:12px;color:var(--text-sub);padding:8px;">Open-Meteoへ接続できませんでした。「↻ 更新」を押して再試行できます。</div>';
+            document.getElementById('bestWindowBadge').textContent = '取得待機中';
+          }
           updateReserveCalc();
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
         }
       };
 
@@ -343,14 +418,14 @@
         if (!weatherData || !weatherData.hourly || !Array.isArray(weatherData.hourly.time)) return;
         const h = weatherData.hourly;
         const nowKey = parseLocalHourKey(new Date());
-        let startIdx = h.time.findIndex(t => t >= nowKey);
-        if (startIdx < 0) startIdx = 0;
+        const startIdx = h.time.findIndex(t => t >= nowKey);
+        if (startIdx < 0) return; // 予報が現在時刻を過ぎている（古いデータ）
 
         const next6 = [];
         for (let i = startIdx; i < Math.min(startIdx + 6, h.time.length); i++) {
           next6.push({
-            temp: h.temperature_2m[i],
-            hum: h.relative_humidity_2m[i],
+            temp: h.temperature_2m[i] ?? 15,
+            hum: h.relative_humidity_2m[i] ?? 50,
             precip: h.precipitation_probability[i] ?? 0,
             code: h.weather_code[i] ?? 0,
             wind: h.wind_speed_10m[i] ?? 0,
@@ -358,6 +433,7 @@
           });
         }
 
+        if (!next6.length) return;
         const maxPrecip = Math.max(...next6.map(x => x.precip));
         const avgHum = Math.round(next6.reduce((s, x) => s + x.hum, 0) / next6.length);
         const avgTemp = Math.round(next6.reduce((s, x) => s + (x.temp ?? 15), 0) / next6.length);
@@ -401,7 +477,8 @@
         let bestScore = -1;
 
         for (let i = startIdx; i < Math.min(startIdx + 24, h.time.length); i++) {
-          const tStr = h.time[i].slice(11, 16);
+          const isTomorrow = h.time[i].slice(0, 10) !== nowKey.slice(0, 10);
+          const tStr = (isTomorrow ? '明日 ' : '') + h.time[i].slice(11, 16);
           const precip = h.precipitation_probability[i] ?? 0;
           const hum = h.relative_humidity_2m[i] ?? 50;
           const wind = h.wind_speed_10m[i] ?? 0;
@@ -423,7 +500,9 @@
         }
         scrollEl.innerHTML = html;
 
-        const bestTime = h.time[bestIdx] ? h.time[bestIdx].slice(11, 16) : '--:--';
+        const bestTime = h.time[bestIdx]
+          ? ((h.time[bestIdx].slice(0, 10) !== nowKey.slice(0, 10) ? '明日 ' : '') + h.time[bestIdx].slice(11, 16))
+          : '--:--';
         document.getElementById('bestWindowBadge').textContent =
           bestScore >= 70 ? `最適: ${bestTime}頃 (${bestScore}点)` : `乾燥重視 (${bestScore}点)`;
       };
@@ -435,34 +514,25 @@
 
       document.getElementById('refreshWeatherBtn').addEventListener('click', () => {
         showToast('天気を更新しています...');
-        
-      document.querySelectorAll('img[data-fallback-img]').forEach((img) => {
-        img.addEventListener('error', () => {
-          img.style.display = 'none';
-        });
+        fetchWeather();
       });
 
-      fetchWeather();
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
-        });
-      }
-
-      });
-
+      let lastLogAt = 0;
+      const logGuard = () => { const t = Date.now(); if (t - lastLogAt < 1000) return false; lastLogAt = t; return true; };
       document.getElementById('logWashBtn').addEventListener('click', () => {
+        if (!logGuard()) return;
         state.lastWashAt = new Date().toISOString();
         saveState();
         showToast('洗濯ログを記録しました');
       });
 
       document.getElementById('logDryBtn').addEventListener('click', () => {
+        if (!logGuard()) return;
         state.lastWashAt = new Date().toISOString();
         state.dryCountSinceClean += 1;
         saveState();
         renderMaint();
-        showToast(`洗〜乾を記録（乾燥カウント: ${state.dryCountSinceClean}回）`);
+        showToast('洗〜乾を記録しました');
       });
 
       // ---- Location Modal ----
@@ -474,10 +544,12 @@
         const matched = [...sel.options].find(o => o.value.startsWith(state.location.name + '|'));
         if (matched) sel.value = matched.value;
         locModal.classList.add('open');
+        document.getElementById('closeLocModalBtn').focus();
       };
       document.getElementById('openLocModalBtn').addEventListener('click', openLocModal);
       document.getElementById('closeLocModalBtn').addEventListener('click', () => locModal.classList.remove('open'));
       locModal.addEventListener('click', (e) => { if (e.target === locModal) locModal.classList.remove('open'); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') locModal.classList.remove('open'); });
 
       document.getElementById('cityPresetSelect').addEventListener('change', (e) => {
         const [, lat, lon] = e.target.value.split('|');
@@ -500,12 +572,6 @@
         saveState();
         locModal.classList.remove('open');
         fetchWeather();
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
-        });
-      }
-
         showToast(`${name}に設定しました`);
       });
 
@@ -525,16 +591,12 @@
             saveState();
             locModal.classList.remove('open');
             fetchWeather();
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
-        });
-      }
-
             showToast('現在地の天気を取得します');
           },
-          () => showToast('位置情報が許可されていません。都市一覧から選べます。'),
-          { timeout: 8000 }
+          (err) => showToast(err && err.code === 1
+            ? '位置情報が許可されていません。都市一覧から選べます。'
+            : '現在地を取得できませんでした。都市一覧から選べます。'),
+          { timeout: 8000, maximumAge: 600000 }
         );
       });
 
@@ -542,7 +604,7 @@
       const renderSceneGrid = () => {
         const grid = document.getElementById('sceneGrid');
         grid.innerHTML = scenes.map(sc => `
-          <button type="button" class="scene-btn" data-scene="${sc.id}">
+          <button type="button" class="scene-btn" data-scene="${sc.id}" aria-pressed="false">
             <span class="s-ico">${sc.icon}</span>
             <span class="s-name">${sc.name}</span>
             <span class="s-tag">${sc.tag}</span>
@@ -555,7 +617,11 @@
 
       const selectScene = (id) => {
         const sc = scenes.find(x => x.id === id) || scenes[0];
-        document.querySelectorAll('.scene-btn').forEach(b => b.classList.toggle('active', b.dataset.scene === sc.id));
+        document.querySelectorAll('.scene-btn').forEach(b => {
+          const on = b.dataset.scene === sc.id;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
         document.getElementById('selectedSceneTitle').textContent = `${sc.icon} ${sc.name} の操作手順`;
         document.getElementById('selectedSceneCap').textContent = sc.cap;
         document.getElementById('panelLedTime').textContent = sc.ledTime;
@@ -643,7 +709,7 @@
         const hText = document.getElementById('reserveHoursText');
         const wNote = document.getElementById('reserveWeatherNote');
 
-        const dayLbl = target.getDate() === now.getDate() ? '今日' : '明日';
+        const dayLbl = target.toDateString() === now.toDateString() ? '今日' : '明日';
 
         if (roundedH < 1) {
           box.classList.add('warn');
@@ -651,15 +717,13 @@
           wNote.textContent = '今すぐ「スタート」すれば目標時刻に間に合います。';
           return;
         }
-        if (roundedH > 24) {
-          box.classList.add('warn');
-          hText.textContent = `${roundedH}時間後（上限超）`;
-          wNote.textContent = 'ES-TX8Eの予約は1〜24時間後までです。';
-          return;
-        }
-
         box.classList.remove('warn');
-        hText.textContent = `${roundedH}時間後（${dayLbl} ${val}頃）`;
+        const finishAt = new Date(now.getTime() + roundedH * 60 * 60 * 1000);
+        const diffMin = Math.round((finishAt - target) / 60000);
+        const diffText = diffMin === 0 ? '希望時刻ぴったり'
+          : diffMin > 0 ? `希望より約${diffMin}分遅く完了`
+          : `希望より約${-diffMin}分早く完了`;
+        hText.textContent = `${roundedH}時間後（${dayLbl} ${fmtClock(finishAt)}頃完了・${diffText}）`;
 
         if (weatherData && weatherData.hourly && Array.isArray(weatherData.hourly.time)) {
           const targetKey = parseLocalHourKey(target);
@@ -681,6 +745,7 @@
       };
 
       document.getElementById('targetTimeInput').addEventListener('input', updateReserveCalc);
+      setInterval(updateReserveCalc, 60000);
       document.querySelectorAll('[data-rpreset]').forEach(btn => {
         btn.addEventListener('click', () => {
           document.getElementById('targetTimeInput').value = btn.dataset.rpreset;
@@ -723,6 +788,7 @@
           timerHandle = null;
           document.getElementById('countdownEndText').textContent = 'おつかれさまです！運転完了目安です';
           showToast('洗濯完了の目安時間です！');
+          if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
           persistTimer();
         } else {
           timerLeftSec = remain;
@@ -746,26 +812,29 @@
       };
 
       // Restore timer if user reloaded or returned from sleep
-      if (state.activeTimer) {
-        timerTotalSec = state.activeTimer.totalSec || 35 * 60;
-        if (state.activeTimer.endMs && state.activeTimer.endMs > Date.now()) {
-          timerEndMs = state.activeTimer.endMs;
+      if (state.activeTimer && typeof state.activeTimer === 'object') {
+        const at = state.activeTimer;
+        timerTotalSec = (typeof at.totalSec === 'number' && at.totalSec > 0) ? at.totalSec : 35 * 60;
+        if (typeof at.endMs === 'number' && at.endMs > Date.now()) {
+          timerEndMs = at.endMs;
           const endAt = new Date(timerEndMs);
           document.getElementById('countdownEndText').textContent =
-            `終了予定: ${String(endAt.getHours()).padStart(2, '0')}:${String(endAt.getMinutes()).padStart(2, '0')}`;
+            `終了予定: ${fmtClock(endAt)}`;
           tickTimer();
           startTimerLoop();
-        } else if (state.activeTimer.endMs) {
+        } else if (typeof at.endMs === 'number') {
           timerLeftSec = 0;
           timerEndMs = null;
           document.getElementById('countdownEndText').textContent = 'おつかれさまです！運転完了目安です';
         } else {
-          timerLeftSec = state.activeTimer.leftSec || timerTotalSec;
+          timerLeftSec = (typeof at.leftSec === 'number' && at.leftSec >= 0) ? at.leftSec : timerTotalSec;
         }
+        document.querySelectorAll('[data-tpreset]').forEach(b =>
+          b.classList.toggle('active', Number(b.dataset.tpreset) * 60 === timerTotalSec));
       }
 
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && timerEndMs) tickTimer();
+        if (!document.hidden) { if (timerEndMs) tickTimer(); updateReserveCalc(); }
       });
 
       document.querySelectorAll('[data-tpreset]').forEach(btn => {
@@ -779,6 +848,7 @@
       document.getElementById('timerToggleBtn').addEventListener('click', () => {
         if (timerEndMs) {
           tickTimer();
+          if (!timerEndMs) { renderTimer(); return; } // ちょうど完了した場合は一時停止表示にしない
           clearInterval(timerHandle);
           timerHandle = null;
           timerEndMs = null;
@@ -814,8 +884,8 @@
           return `
             <tr>
               <td><span class="mini-bars" aria-label="目安${row.level}">${bars}</span></td>
-              <td><input type="text" data-det-wash="${idx}" value="${escapeHtml(row.wash)}"></td>
-              <td><input type="text" data-det-soft="${idx}" value="${escapeHtml(row.soft)}"></td>
+              <td><input type="text" data-det-wash="${idx}" aria-label="目安${row.level}の洗剤量" value="${escapeHtml(row.wash)}"></td>
+              <td><input type="text" data-det-soft="${idx}" aria-label="目安${row.level}の柔軟剤量" value="${escapeHtml(row.soft)}"></td>
             </tr>
           `;
         }).join('');
@@ -825,13 +895,21 @@
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       }[m]));
 
-      document.getElementById('saveDetBtn').addEventListener('click', () => {
+      const collectDetergent = () => {
         state.detergent.forEach((row, idx) => {
           const wEl = document.querySelector(`[data-det-wash="${idx}"]`);
           const sEl = document.querySelector(`[data-det-soft="${idx}"]`);
           if (wEl) row.wash = wEl.value;
           if (sEl) row.soft = sEl.value;
         });
+      };
+      let detSaveTimer = null;
+      document.getElementById('detTableBody').addEventListener('input', () => {
+        clearTimeout(detSaveTimer);
+        detSaveTimer = setTimeout(() => { collectDetergent(); saveState(); }, 600);
+      });
+      document.getElementById('saveDetBtn').addEventListener('click', () => {
+        collectDetergent();
         saveState();
         showToast('洗剤メモを保存しました');
       });
@@ -839,17 +917,22 @@
       // ---- Tab 4: Maintenance & Error Dictionary ----
       const daysAgo = (iso) => {
         if (!iso) return null;
-        return Math.floor((Date.now() - new Date(iso).getTime()) / (1000 * 60 * 60 * 24));
+        const then = new Date(iso);
+        if (Number.isNaN(then.getTime())) return null;
+        const startOfDay = (dt) => new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+        return Math.max(0, Math.round((startOfDay(new Date()) - startOfDay(then)) / 86400000));
       };
 
       const renderMaint = () => {
-        document.getElementById('dryCountBadge').textContent = `乾燥カウント: ${state.dryCountSinceClean}回`;
+        const exhaustBase = (state.maint.exhaust && state.maint.exhaust.dryBase) || 0;
+        document.getElementById('dryCountBadge').textContent = `乾燥カウント（排気掃除から）: ${Math.max(0, state.dryCountSinceClean - exhaustBase)}回`;
         let alertCount = 0;
         const html = maintDefs.map(def => {
           const rec = state.maint[def.key] || { lastAt: null };
           const d = daysAgo(rec.lastAt);
           const needByDays = d !== null && d >= def.cycleDays;
-          const needByDry = def.dryThreshold && state.dryCountSinceClean >= def.dryThreshold;
+          const drySince = Math.max(0, state.dryCountSinceClean - (rec.dryBase || 0));
+          const needByDry = def.dryThreshold && drySince >= def.dryThreshold;
           const status = (needByDays || needByDry) ? 'warn' : (d === null ? 'none' : 'ok');
           if (status === 'warn') alertCount += 1;
 
@@ -864,7 +947,7 @@
             : d === 0 ? '今日お手入れ済み' : `${d}日前にお手入れ`;
 
           const dryExtra = def.dryThreshold
-            ? ` / 乾燥カウント ${state.dryCountSinceClean}回（目安${def.dryThreshold}回）`
+            ? ` / 前回掃除から乾燥${drySince}回（目安${def.dryThreshold}回）`
             : '';
 
           return `
@@ -896,10 +979,7 @@
         document.querySelectorAll('[data-maint-done]').forEach(btn => {
           btn.addEventListener('click', () => {
             const key = btn.dataset.maintDone;
-            state.maint[key] = { lastAt: new Date().toISOString() };
-            if (key === 'exhaust' || key === 'intake') {
-              state.dryCountSinceClean = 0;
-            }
+            state.maint[key] = { lastAt: new Date().toISOString(), dryBase: state.dryCountSinceClean };
             saveState();
             renderMaint();
             showToast('お手入れ記録を更新しました');
@@ -908,11 +988,18 @@
       };
 
       document.getElementById('homeMaintAlert').addEventListener('click', () => switchTab('maint'));
+      document.getElementById('homeMaintAlert').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchTab('maint'); }
+      });
 
+      const normalizeSearch = (t) => String(t || '')
+        .replace(/[Ａ-Ｚａ-ｚ０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+        .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+        .toLowerCase().trim();
       const renderErrors = (filter = '') => {
-        const q = filter.trim().toLowerCase();
+        const q = normalizeSearch(filter);
         const items = errorDefs.filter(e =>
-          !q || e.code.toLowerCase().includes(q) || e.title.toLowerCase().includes(q) || e.steps.join(' ').toLowerCase().includes(q)
+          !q || normalizeSearch(e.code).includes(q) || normalizeSearch(e.title).includes(q) || normalizeSearch(e.steps.join(' ')).includes(q)
         );
         const list = document.getElementById('errorList');
         if (!items.length) {
@@ -921,7 +1008,7 @@
         }
         list.innerHTML = items.map(e => `
           <div class="err-card">
-            <button type="button" class="err-head">
+            <button type="button" class="err-head" aria-expanded="false">
               <span style="display:flex;align-items:center;gap:8px;">
                 <span class="err-code">${e.code}</span>
                 <span style="font-size:13px;font-weight:700;">${e.title}</span>
@@ -935,13 +1022,20 @@
         `).join('');
 
         list.querySelectorAll('.err-head').forEach(head => {
-          head.addEventListener('click', () => head.parentElement.classList.toggle('open'));
+          head.addEventListener('click', () => {
+            const open = head.parentElement.classList.toggle('open');
+            head.setAttribute('aria-expanded', String(open));
+          });
         });
       };
 
       document.getElementById('errorSearchInput').addEventListener('input', (e) => renderErrors(e.target.value));
 
       // ---- Init ----
+      document.querySelectorAll('img[data-fallback-img]').forEach((img) => {
+        img.addEventListener('error', () => { img.style.display = 'none'; });
+        if (img.complete && img.naturalWidth === 0) img.style.display = 'none';
+      });
       renderSceneGrid();
       selectScene('std');
       renderTimer();
@@ -949,8 +1043,21 @@
       renderMaint();
       renderErrors();
       updateReserveCalc();
+      const cachedWeather = loadWeatherCache();
+      if (cachedWeather) {
+        weatherData = cachedWeather.data;
+        document.getElementById('weatherUpdatedText').textContent =
+          `${state.location.name}の前回の予報を表示中（${fmtClock(new Date(cachedWeather.fetchedAt))}取得・更新中）`;
+        renderWeather();
+        updateReserveCalc();
+      }
       fetchWeather();
       if ('serviceWorker' in navigator) {
+        const hadController = !!navigator.serviceWorker.controller;
+        let swReloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (hadController && !swReloaded) { swReloaded = true; location.reload(); }
+        });
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
         });

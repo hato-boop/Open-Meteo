@@ -10,7 +10,7 @@ SHARP ES-TX8E（縦型洗濯乾燥機・洗濯8.0kg / 乾燥4.5kg）向けの iP
 
 ## GitHub Pages で公開する手順
 1. GitHub で新しい公開リポジトリ（例: `es-tx8e-navi`）を作成します。
-2. このフォルダ内の全ファイル（`index.html`, `style.css`, `app.js`, `manifest.json`, `sw.js`, `icon.svg`, `README.md`）をリポジトリ直下にアップロードします。
+2. このフォルダ内の全ファイル（`index.html`, `style.css`, `app.js`, `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `README.md`）をリポジトリ直下にアップロードします。
 3. リポジトリの **Settings → Pages** を開き、**Branch** を `main` / `/ (root)` に設定して **Save** します。
 4. 1〜2分後に表示される `https://<ユーザー名>.github.io/es-tx8e-navi/` を iPhone の Safari で開きます。
 5. 共有ボタン → **ホーム画面に追加** でアプリとして使えるようになります。
